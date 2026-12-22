@@ -1,7 +1,7 @@
 = Private Registry Configuration
 :description: Configure private registry settings by editing the registries.yaml file to define mirrors, redirects, rewrites, and specify authentication or custom TLS
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-10-27
+:revdate: 2026-11-27
 :page-revdate: {revdate}
 
 Containerd can be configured to connect to private registries and use them to pull images as needed by the kubelet.
@@ -36,7 +36,7 @@ This may be desired if your cluster is in a true air-gapped environment where th
 or if you wish to have only some nodes pull from the upstream registry.
 
 Disabling the default registry endpoint applies only to registries configured via `registries.yaml`.
-If the registry is not explicitly configured via mirror entry in `registries.yaml`, the default fallback behavior will still be used.
+If the registry is not explicitly configured via a mirror entry in `registries.yaml`, the default fallback behavior will still be used.
 
 [#_registries_configuration_file]
 == Registries Configuration File
@@ -193,6 +193,12 @@ configs:
       insecure_skip_verify: true
 ----
 
+[NOTE]
+====
+Only the `tls` settings of the `"*"` entry in `configs` are used as defaults. The `auth` section is *not* supported on the wildcard entry: credentials are looked up by the name of the registry being pulled from, and are never inherited from `"*"`.
+To authenticate to a registry, add a `configs` entry with `auth` for that specific registry hostname (including the port, if any).
+====
+
 [#_with_tls]
 === With TLS
 
@@ -305,7 +311,7 @@ Mirroring images to a private registry requires a host with Docker or other 3rd 
 The steps below assume you have a host with dockerd and the docker CLI tools, and access to both registry.rancher.com and your private registry.
 
 . Obtain the `k3s-images.txt` file for the release you are working with from the https://scc.suse.com/rancher-docs/rancherprime/latest/en/reference-guide.html#prime-artifacts-url[Prime Artifacts URL], at `<PRIME-ARTIFACTS-URL>/k3s/<VERSION>/k3s-images.txt`. It lists the images in the SUSE Rancher Prime registry.
-. Pull each of the K3s images listed on the k3s-images.txt file from registry.rancher.com. +
+. Pull each of the K3s images listed in the k3s-images.txt file from registry.rancher.com. +
 Example: `docker pull registry.rancher.com/rancher/mirrored-pause:3.10.2`
 . Retag the images to the private registry. +
 Example: `docker tag registry.rancher.com/rancher/mirrored-pause:3.10.2 registry.example.com:5000/rancher/mirrored-pause:3.10.2`

@@ -1,7 +1,7 @@
 = Helm
 :description: Use Helm to manage Kubernetes packages, create configurable charts, and deploy applications with the Helm Controller
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-07-24
+:revdate: 2026-12-04
 :page-revdate: {revdate}
 :page-aliases: helm.adoc
 
@@ -35,6 +35,22 @@ You can specify `helm-controller-arg` multiple times in CLI form, or as a YAML l
 ====
 The `helm-controller-arg` flag is available since the K3s July 2026 releases: v1.36.3+k3s1, v1.35.7+k3s1, v1.34.10+k3s1, v1.33.13+k3s2
 ====
+
+[#_tolerations_for_helm_jobs]
+=== Tolerations for Helm Jobs
+
+If a Helm Job pod stays Pending because of node taints, configure `job-tolerations` on each K3s server. Match the key and effect of each taint you added to the nodes where Helm Jobs should run. Use `operator: Equal` with `value` to match a specific taint value.
+
+The example below configures helm job pods to tolerate a `node-role.kubernetes.io/control-plane:NoSchedule` taint:
+
+[source,yaml]
+----
+# /etc/rancher/k3s/config.yaml
+helm-controller-arg:
+  - 'job-tolerations=[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]'
+----
+
+Add the entry to your existing `helm-controller-arg` list, if present. Restart the K3s servers to apply the configuration to Helm Jobs. This setting applies to all Helm Controller Jobs. Pods created by the charts use the tolerations configured for those workloads.
 
 [#_helmchart_field_definitions]
 === HelmChart Field Definitions
@@ -89,7 +105,7 @@ The `name` field should follow the Helm chart naming conventions, in addition to
 
 | spec.repoCAConfigMap
 |
-| Reference to a ConfigMap containing CA Certificates to be be trusted by Helm. Can be used along with or instead of `repoCA`
+| Reference to a ConfigMap containing CA Certificates to be trusted by Helm. Can be used along with or instead of `repoCA`
 | `--ca-file`
 
 | spec.plainHTTP
@@ -108,8 +124,8 @@ The `name` field should follow the Helm chart naming conventions, in addition to
 |
 
 | spec.bootstrap
-| False
-| Set to True if this chart is needed to bootstrap the cluster (Cloud Controller Manager, etc)
+| false
+| Set to true for charts needed to bootstrap the cluster, such as a cloud controller manager. Bootstrap Jobs require a control-plane node.
 |
 
 | spec.jobImage
@@ -139,7 +155,7 @@ The `name` field should follow the Helm chart naming conventions, in addition to
 
 | spec.failurePolicy
 | reinstall
-| Set to `abort` which case the Helm operation is aborted, pending manual intervention by the operator.
+| Set to `abort`, in which case the Helm operation is aborted, pending manual intervention by the operator.
 |
 
 | spec.authSecret
@@ -261,7 +277,7 @@ data:
 [#_chart_values_from_secrets]
 === Chart Values from Secrets
 
-Chart values can be read from externally-managed Secrets, instead of storing the values in the `spec.set` or `spec.valuesContent` fields. This should be done when passing confidential information such as credentials in to Charts that do not support referring to existing Secrets via the `existingSecret` pattern.
+Chart values can be read from externally-managed Secrets, instead of storing the values in the `spec.set` or `spec.valuesContent` fields. This should be done when passing confidential information such as credentials into Charts that do not support referring to existing Secrets via the `existingSecret` pattern.
 
 As with other Secrets (`spec.authSecret` and `spec.dockerRegistrySecret`), Secrets referenced in `spec.valuesSecrets` must be in the same namespace as the HelmChart.
 
@@ -329,7 +345,7 @@ stringData:
 [#_customizing_packaged_components_with_helmchartconfig]
 == Customizing Packaged Components with HelmChartConfig
 
-To allow overriding values for packaged components that are deployed as HelmCharts (such as Traefik), K3s supports customizing deployments via a HelmChartConfig resources. The HelmChartConfig resource must match the name and namespace of its corresponding HelmChart, and it supports providing additional `valuesContent`, which is passed to the `helm` command as an additional value file.
+To allow overriding values for packaged components that are deployed as HelmCharts (such as Traefik), K3s supports customizing deployments via HelmChartConfig resources. The HelmChartConfig resource must match the name and namespace of its corresponding HelmChart, and it supports providing additional `valuesContent`, which is passed to the `helm` command as an additional value file.
 
 ### HelmChartConfig Field Definitions
 
@@ -343,10 +359,10 @@ To allow overriding values for packaged components that are deployed as HelmChar
 | Override complex default Chart values via YAML file content.
 
 | spec.valuesSecrets
-| Override complect default Chart values via external Secrets.
+| Override complex default Chart values via external Secrets.
 
 | spec.failurePolicy
-| Set to `abort` which case the Helm operation is aborted, pending manual intervention by the operator.
+| Set to `abort`, in which case the Helm operation is aborted, pending manual intervention by the operator.
 |===
 
 [NOTE]

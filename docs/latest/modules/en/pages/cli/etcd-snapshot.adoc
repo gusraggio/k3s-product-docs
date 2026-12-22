@@ -1,12 +1,12 @@
 = k3s etcd-snapshot
 :description: Manage etcd snapshots with the k3s etcd-snapshot CLI tool by creating, deleting, and restoring scheduled or on-demand backups stored on the node's file system
-:revdate: 2026-10-02
+:revdate: 2026-12-04
 :page-languages: [en, de, es, fr, ja, pt, zh]
 :page-revdate: {revdate}
 
 This page describes how to use the `k3s etcd-snapshot` CLI tool to manage etcd snapshots and how to restore from an etcd snapshot.
 
-K3s etcd snapshots are stored on the node file system, and may optionally be uploaded to an S3 compatible object store for disaster recovery scenarios. Snapshots can be both automated on a reoccurring schedule, and taken manually on-demand. The `k3s etcd-snapshot` CLI tool offers a set of subcommands that can be used to create, delete, and manage snapshots.
+K3s etcd snapshots are stored on the node file system, and may optionally be uploaded to an S3-compatible object store for disaster recovery scenarios. Snapshots can be both automated on a recurring schedule, and taken manually on-demand. The `k3s etcd-snapshot` CLI tool offers a set of subcommands that can be used to create, delete, and manage snapshots.
 
 |===
 | Subcommand | Description
@@ -51,7 +51,7 @@ The following options control the operation of scheduled snapshots:
 | Compress etcd snapshots.
 
 | `--etcd-snapshot-dir`
-| Directory to save db snapshots. (Default location: `$<data-dir>/db/snapshots`)
+| Directory to save db snapshots. (Default location: `$<data-dir>/server/db/snapshots`)
 
 | `--etcd-snapshot-retention`
 | Number of local snapshots to retain on each server node (default: 5).
@@ -62,7 +62,7 @@ The following options control the operation of scheduled snapshots:
 
 The data-dir value defaults to `/var/lib/rancher/k3s` and can be changed independently by setting the `--data-dir` flag.
 
-Scheduled snapshots are saved to the path set by the server's `--etcd-snapshot-dir` value. If you want them replicated in S3 compatible object stores, refer to xref:#_s3_compatible_object_store_support[S3 configuration options].
+Scheduled snapshots are saved to the path set by the server's `--etcd-snapshot-dir` value. If you want them replicated in S3-compatible object stores, refer to xref:#_s3_compatible_object_store_support[S3 configuration options].
 --
 
 On-demand::
@@ -82,14 +82,14 @@ The following options control the operation of on-demand snapshots:
 | Compress etcd snapshots.
 
 | `--etcd-snapshot-dir`
-| Directory to save db snapshots. (Default location: `$<data-dir>/db/snapshots`)
+| Directory to save db snapshots. (Default location: `$<data-dir>/server/db/snapshots`)
 |===
 
 The data-dir value defaults to `/var/lib/rancher/k3s` and can be changed independently by setting the `--data-dir` flag.
 
 The `--name` flag can only be set when running the `k3s etcd-snapshot save` command. The other two can also be part of the `k3s server` xref:installation/configuration.adoc#_configuration_file[configuration file].
 
-On-demand snapshots are saved to the path set by the server's `--etcd-snapshot-dir` value. If you want them replicated in S3 compatible object stores, refer to xref:#_s3_compatible_object_store_support[S3 configuration options].
+On-demand snapshots are saved to the path set by the server's `--etcd-snapshot-dir` value. If you want them replicated in S3-compatible object stores, refer to xref:#_s3_compatible_object_store_support[S3 configuration options].
 --
 ======
 
@@ -166,7 +166,7 @@ K3s supports replicating etcd snapshots to and restoring etcd snapshots from S3-
 | Number of S3 snapshots to retain in the configured region, bucket, and prefix (default: `5`).
 
 | `--etcd-s3-proxy`
-| Proxy server to use when connecting to S3, overriding any proxy-releated environment variables
+| Proxy server to use when connecting to S3, overriding any proxy-related environment variables
 
 | `--etcd-s3-insecure`
 | Disables S3 over HTTPS
@@ -289,10 +289,18 @@ K3s runs through several steps when restoring a snapshot:
 . (optional) Agents and control-plane servers can be started normally.
 . (optional) Etcd servers can be restarted to rejoin to the cluster after removing old database files.
 
-When restoring a snapshot, you do not need to use the same K3s version that created it; a higher minor version is also acceptable.
+When restoring a snapshot, you do not need to use the exact same K3s version that created it.
+A higher patch or minor version is also acceptable, as long as the Kubernetes https://kubernetes.io/releases/version-skew-policy/#supported-component-upgrade-order[Version Skew Policy] is respected.
+Do not restore a snapshot from an older version of K3s that you could not upgrade directly from.
+Doing so may cause the apiserver to fail to decode resource versions that are no longer supported by your current version of Kubernetes.
 
 [#_snapshot_restore_steps]
 === Snapshot Restore Steps
+
+[WARNING]
+====
+A restore is highly disruptive. Before you start, stop the clients that run outside the cluster and watch it, such as Rancher, CI jobs or an off-cluster kubectl. They hold resource versions from before the restore and can resume their watches without seeing what the restore undid. Start them again once all nodes are back up.
+====
 
 Select the tab below that matches your cluster configuration.
 
@@ -301,15 +309,15 @@ Select the tab below that matches your cluster configuration.
 Single Server::
 +
 --
-. Stop the K3s service:
+. On each node, stop the K3s service and all running pod processes:
 +
 [,bash]
 ----
-systemctl stop k3s
+k3s-killall.sh
 ----
 
 . Run `k3s server` with the `--cluster-reset` flag, and `--cluster-reset-restore-path` indicating the path to the snapshot to restore.
-   If the snapshot is stored on S3, provide S3 configuration flags (`--etcd-s3`, `--etcd-s3-bucket`, and so on), and give only the filename name of the snapshot as the restore path.
+   If the snapshot is stored on S3, provide S3 configuration flags (`--etcd-s3`, `--etcd-s3-bucket`, and so on), and give only the filename of the snapshot as the restore path.
 +
 [NOTE]
 ====
@@ -333,6 +341,13 @@ k3s server \
 systemctl start k3s
 ----
 
+. On each agent, start K3s again:
++
+[,bash]
+----
+systemctl start k3s-agent
+----
+
 If an etcd-s3 backup configuration is defined within the K3s config file, the K3s restore attempts to pull the snapshot file from the configured S3 bucket. In this instance only the snapshot filename should be passed in the argument `--cluster-reset-restore-path`. To restore from a local snapshot file, where an etcd-s3 backup configuration is present, add the argument `--etcd-s3=false` and pass the full path to the local snapshot file in the argument `--cluster-reset-restore-path`.
 
 As a safety mechanism, when K3s resets the cluster, it creates an empty file at `/var/lib/rancher/k3s/server/db/reset-flag` that prevents users from accidentally running multiple cluster resets in succession. This file is deleted when K3s starts normally.
@@ -343,15 +358,15 @@ Multiple Servers::
 --
 In this example there are 3 servers, `S1`, `S2`, and `S3`. The snapshot is located on `S1`.
 
-. Stop K3s on all servers:
+. On all servers and agents, stop the K3s service and all running pod processes:
 +
 [,bash]
 ----
-systemctl stop k3s
+k3s-killall.sh
 ----
 
 . On S1, run `k3s server` with the `--cluster-reset` option, and `--cluster-reset-restore-path` indicating the path to the snapshot to restore.
-   If the snapshot is stored on S3, provide S3 configuration flags (`--etcd-s3`, `--etcd-s3-bucket`, and so on), and give only the filename name of the snapshot as the restore path.
+   If the snapshot is stored on S3, provide S3 configuration flags (`--etcd-s3`, `--etcd-s3-bucket`, and so on), and give only the filename of the snapshot as the restore path.
 +
 [NOTE]
 ====
@@ -388,6 +403,13 @@ rm -rf /var/lib/rancher/k3s/server/db/
 [,bash]
 ----
 systemctl start k3s
+----
+
+. On each agent, start K3s again:
++
+[,bash]
+----
+systemctl start k3s-agent
 ----
 
 If an etcd-s3 backup configuration is defined within the K3s config file, the K3s restore attempts to pull the snapshot file from the configured S3 bucket. In this instance only the snapshot filename should be passed in the argument `--cluster-reset-restore-path`. To restore from a local snapshot file, where an etcd-s3 backup configuration is present, add the argument `--etcd-s3=false` and pass the full path to the local snapshot file in the argument `--cluster-reset-restore-path`.
@@ -487,3 +509,42 @@ Events:
   ----    ------               ----  ----            -------
   Normal  ETCDSnapshotCreated  113s  k3s-supervisor  Snapshot on-demand-k3s-server-1-1730308816 saved on S3
 ----
+
+[#_restricting_snapshot_destinations]
+== Restricting Snapshot Destinations
+
+[IMPORTANT]
+.Version Gate
+====
+Snapshot Restrictions are available as of the October 2026 releases: v1.37.2+k3s1, v1.36.6+k3s1, v1.35.10+k3s1, v1.34.13+k3s1.
+====
+
+By default, K3s applies no restrictions on where snapshots are stored to or deleted from.
+When using the `k3s etcd-snapshot` CLI to create or delete snapshots, snapshots may be saved to or deleted from any path on the host, or any valid S3 endpoint.
+The CLI inherits its defaults from the server configuration, but options may be overridden via CLI flags to save or delete snapshots from custom locations.
+The CLI, and the server-side snapshot management API that the CLI interacts with, do not make any effort to validate target paths or confirm that files/objects targeted for deletion are actually etcd snapshots.
+
+Administrators who wish to restrict snapshot management operations (both save of on-demand snapshots, and deletion of existing snapshots) can use the `etcd-snapshot-restrictions` option.
+This option applies one or more restrictions to snapshot management operations by disabling override of server-side settings by CLI flags.
+
+|===
+| Value | Effect
+
+| `all`
+| All of the effects listed below.
+
+| `snapshot-dir`
+| Prevents overriding `etcd-snapshot-dir`, which restricts save/delete of local snapshots to operating within the server's configured path.
+
+| `s3-endpoint`
+| Prevents overriding `etcd-s3-endpoint`, which restricts save/delete of S3 snapshots to operating against the server's configured endpoint.
+
+| `s3-bucket`
+| Prevents overriding `etcd-s3-bucket`, which restricts save/delete of S3 snapshots to operating against the server's configured bucket.
+
+| `s3-folder`
+| Prevents overriding `etcd-s3-folder`, which restricts save/delete of S3 snapshots to operating against the server's configured prefix within the bucket.
+
+| `s3-proxy`
+| Prevents overriding `etcd-s3-proxy`, which restricts save/delete of S3 snapshots to using the server's configured HTTP proxy when connecting to the S3 endpoint.
+|===

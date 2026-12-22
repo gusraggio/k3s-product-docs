@@ -1,7 +1,7 @@
 = Advanced Options / Configuration
 :description: Configure K3s advanced options for certificate management, token rotation, DNS resolution, and HTTP proxy settings
 :page-languages: [en, de, es, fr, ja, pt, zh]
-:revdate: 2026-10-27
+:revdate: 2026-11-27
 :page-revdate: {revdate}
 
 This section contains advanced information describing the different ways you can run and manage K3s, as well as steps necessary to prepare the host OS for K3s use.
@@ -111,6 +111,22 @@ CONTAINERD_HTTP_PROXY=http://your-proxy.example.com:8888
 CONTAINERD_HTTPS_PROXY=http://your-proxy.example.com:8888
 CONTAINERD_NO_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 ----
+
+[#_using_the_proxy_for_agent_connections_to_the_server]
+=== Using the proxy for agent connections to the server
+
+By default, K3s agents do not use the configured proxy when connecting to the K3s supervisor and Kubernetes API server on the server nodes, even if `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` are set. Connections made through the embedded agent load-balancer are dialed directly.
+
+To route these connections through the proxy, set the `K3S_AGENT_HTTP_PROXY_ALLOWED` environment variable to `true` in addition to the proxy variables:
+
+----
+K3S_AGENT_HTTP_PROXY_ALLOWED=true
+HTTP_PROXY=http://your-proxy.example.com:8888
+HTTPS_PROXY=http://your-proxy.example.com:8888
+NO_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+----
+
+The standard `NO_PROXY` rules apply: if the server URL matches a `NO_PROXY` entry, the connection is made directly. The proxy URL scheme must be `http`, `https`, or `socks5`; other schemes are rejected.
 
 [#_using_docker_as_the_container_runtime]
 == Using Docker as the Container Runtime
@@ -324,9 +340,9 @@ See https://rootlesscontaine.rs/ to learn more about Rootless Kubernetes.
 
 * *Ports*
 +
-When running rootless a new network namespace is created.  This means that K3s instance is running with networking fairly detached from the host.
+When running rootless, a new network namespace is created.  This means that the K3s instance is running with networking fairly detached from the host.
 The only way to access Services run in K3s from the host is to set up port forwards to the K3s network namespace.
-Rootless K3s includes controller that will automatically bind 6443 and service ports below 1024 to the host with an offset of 10000.
+Rootless K3s includes a controller that will automatically bind 6443 and service ports below 1024 to the host with an offset of 10000.
 +
 For example, a Service on port 80 will become 10080 on the host, but 8080 will become 8080 without any offset. Currently, only LoadBalancer Services are automatically bound.
 
@@ -372,7 +388,7 @@ If you really need to try it on a terminal, use `systemd-run --user -p Delegate=
 === Advanced Rootless Configuration
 
 Rootless K3s uses https://github.com/rootless-containers/rootlesskit[rootlesskit] and https://github.com/rootless-containers/slirp4netns[slirp4netns] to communicate between host and user network namespaces.
-Some of the configuration used by rootlesskit and slirp4nets can be set by environment variables. The best way to set these is to add them to the `Environment` field of the k3s-rootless systemd unit.
+Some of the configuration used by rootlesskit and slirp4netns can be set by environment variables. The best way to set these is to add them to the `Environment` field of the k3s-rootless systemd unit.
 
 |===
 | Variable | Default | Description
@@ -386,7 +402,7 @@ Some of the configuration used by rootlesskit and slirp4nets can be set by envir
 | Sets the CIDR used by slirp4netns virtual interfaces.
 
 | `K3S_ROOTLESS_ENABLE_IPV6`
-| autotedected
+| autodetected
 | Enables slirp4netns IPv6 support. If not specified, it is automatically enabled if K3s is configured for dual-stack operation.
 
 | `K3S_ROOTLESS_PORT_DRIVER`
@@ -395,7 +411,7 @@ Some of the configuration used by rootlesskit and slirp4nets can be set by envir
 
 | `K3S_ROOTLESS_DISABLE_HOST_LOOPBACK`
 | true
-| Controls whether or not access to the hosts's loopback address via the gateway interface is enabled. It is recommended that this not be changed, for security reasons.
+| Controls whether or not access to the host's loopback address via the gateway interface is enabled. It is recommended that this not be changed, for security reasons.
 |===
 
 [#_troubleshooting_rootless]
@@ -408,7 +424,7 @@ Some of the configuration used by rootlesskit and slirp4nets can be set by envir
 [#_node_labels_and_taints]
 == Node Labels and Taints
 
-K3s agents can be configured with the options `--node-label` and `--node-taint` which adds a label and taint to the kubelet. The two options only add labels and/or taints xref:cli/agent.adoc#_node_labels_and_taints_for_agents[at registration time], so they can only be set when the node is first joined to the cluster.
+K3s agents can be configured with the options `--node-label` and `--node-taint` which add labels and taints to the node. Taints are only applied when the node registers with the cluster. Labels are applied at registration and again every time K3s starts, but are never removed: a label dropped from the K3s configuration stays on the node. See xref:cli/agent.adoc#_node_labels_and_taints_for_agents[Node Labels and Taints for Agents] for details.
 
 All current versions of Kubernetes restrict nodes from registering with most labels with `kubernetes.io` and `k8s.io` prefixes, specifically including the `kubernetes.io/role` label. If you attempt to start a node with a disallowed label, K3s will fail to start. As stated by the Kubernetes authors:
 
@@ -418,7 +434,7 @@ ____
 
 See https://github.com/kubernetes/enhancements/blob/master/keps/sig-auth/279-limit-node-access/README.md#proposal[SIG-Auth KEP 279] for more information.
 
-If you want to change node labels and taints after node registration, or add reserved labels, you should use `kubectl`. Refer to the official Kubernetes documentation for details on how to add https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/[taints] and https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/#add-a-label-to-a-node[node labels.]
+If you want to change node labels and taints after node registration, or add reserved labels, you should use `kubectl`. When you remove or change a label with `kubectl`, also remove or change it in the K3s configuration, otherwise it is set back on the next restart. Refer to the official Kubernetes documentation for details on how to add https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/[taints] and https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/#add-a-label-to-a-node[node labels.]
 
 [#_starting_the_service_with_the_installation_script]
 == Starting the Service with the Installation Script
@@ -494,7 +510,7 @@ If you are installing K3s on a system where SELinux is enabled by default (such 
 ======
 Automatic Installation::
 +
-The xref:installation/configuration.adoc#_configuration_with_install_script[install script] will automatically install the SELinux RPM from the Rancher RPM repository if on a compatible system if not performing an air-gapped install. Automatic installation can be skipped by setting `INSTALL_K3S_SKIP_SELINUX_RPM=true`.
+The xref:installation/configuration.adoc#_configuration_with_install_script[install script] will automatically install the SELinux RPM from the Rancher RPM repository if on a compatible system and not performing an air-gapped install. Automatic installation can be skipped by setting `INSTALL_K3S_SKIP_SELINUX_RPM=true`.
 
 Manual Installation::
 +
@@ -514,7 +530,7 @@ To force the install script to log a warning rather than fail, you can set the f
 [#_enabling_selinux_enforcement]
 === Enabling SELinux Enforcement
 
-To leverage SELinux, specify the `--selinux` flag when starting K3s servers and agents or setting the `K3S_SELINUX=true` environment variable..
+To leverage SELinux, specify the `--selinux` flag when starting K3s servers and agents, or set the `K3S_SELINUX=true` environment variable.
 
 This option can also be specified in the K3s xref:installation/configuration.adoc#_configuration_file[configuration file].
 
@@ -530,7 +546,7 @@ Using a custom `--data-dir` under SELinux is not supported. To customize it, you
 [#_whats_lazy_pulling_and_estargz]
 === What's lazy pulling and eStargz?
 
-Pulling images is known as one of the time-consuming steps in the container lifecycle.
+Pulling images is known to be one of the most time-consuming steps in the container lifecycle.
 According to https://www.usenix.org/conference/fast16/technical-sessions/presentation/harter[Harter, et al.],
 
 ____
@@ -544,15 +560,15 @@ Especially for large images, this technique can shorten the container startup la
 
 To enable lazy pulling, the target image needs to be formatted as https://github.com/containerd/stargz-snapshotter/blob/main/docs/stargz-estargz.md[_eStargz_].
 This is an OCI-alternative but 100% OCI-compatible image format for lazy pulling.
-Because of the compatibility, eStargz can be pushed to standard container registries (e.g. ghcr.io) as well as this is _still runnable_ even on eStargz-agnostic runtimes.
+Because of the compatibility, eStargz can be pushed to standard container registries (e.g. ghcr.io) and is _still runnable_ even on eStargz-agnostic runtimes.
 
-eStargz is developed based on the https://github.com/google/crfs[stargz format proposed by Google CRFS project] but comes with practical features including content verification and performance optimization.
-For more details about lazy pulling and eStargz, please refer to https://github.com/containerd/stargz-snapshotter[Stargz Snapshotter project repository].
+eStargz is developed based on the https://github.com/google/crfs[stargz format proposed by the Google CRFS project] but comes with practical features including content verification and performance optimization.
+For more details about lazy pulling and eStargz, please refer to https://github.com/containerd/stargz-snapshotter[the Stargz Snapshotter project repository].
 
 [#_configure_k3s_for_lazy_pulling_of_estargz]
 === Configure k3s for lazy pulling of eStargz
 
-As shown in the following, `--snapshotter=stargz` option is needed for k3s server and agent.
+As shown in the following, the `--snapshotter=stargz` option is needed for k3s server and agent.
 
 [,bash]
 ----
@@ -560,7 +576,7 @@ k3s server --snapshotter=stargz
 ----
 
 With this configuration, you can perform lazy pulling for eStargz-formatted images.
-The following example Pod manifest uses eStargz-formatted `node:13.13.0` image (`ghcr.io/stargz-containers/node:13.13.0-esgz`).
+The following example Pod manifest uses the eStargz-formatted `node:13.13.0` image (`ghcr.io/stargz-containers/node:13.13.0-esgz`).
 When the stargz snapshotter is enabled, K3s performs lazy pulling for this image.
 
 [,yaml]
